@@ -1,0 +1,52 @@
+name: Build & Push to GHCR
+
+on:
+  workflow_dispatch:    # manual trigger
+    inputs:
+      version:
+        description: "Image version tag (e.g., v1, v2). Defaults to short commit SHA."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  packages: write     # allow pushing to GitHub Container Registry
+  id-token: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build:
+    name: Build & Push Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set image tag
+        id: meta
+        run: |
+          TAG="${{ github.event.inputs.version }}"
+          if [ -z "$TAG" ]; then TAG="${GITHUB_SHA::7}"; fi
+          IMAGE_URI="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG}"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "image_uri=$IMAGE_URI" >> $GITHUB_OUTPUT
+          echo "Using image: $IMAGE_URI"
+
+      - name: Login to GitHub Container Registry
+        run: echo "${{ github.token }}" | docker login ${{ env.REGISTRY }} -u ${{ github.actor }} --password-stdin
+
+      - name: Build Docker image
+        run: docker build -t ${{ steps.meta.outputs.image_uri }} .
+
+      - name: Push image to GHCR
+        run: docker push ${{ steps.meta.outputs.image_uri }}
+
+      - name: Show pushed image
+        run: |
+          echo "Image successfully pushed:"
+          echo "${{ steps.meta.outputs.image_uri }}"
+
